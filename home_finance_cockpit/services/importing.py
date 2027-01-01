@@ -47,6 +47,7 @@ class CSVFile:
     row_errors: dict = field(default_factory=dict)
     header_row: int = 1
     header_warnings: list = field(default_factory=list)
+    mapping_overrides: dict = field(default_factory=dict)
 
 
 @dataclass

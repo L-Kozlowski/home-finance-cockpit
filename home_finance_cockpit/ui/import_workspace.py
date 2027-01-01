@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
 
 from home_finance_cockpit.localization import tr
 from home_finance_cockpit.services.importing import IMPORT_FIELDS
+from home_finance_cockpit.ui.bank_icons import bank_icon
 from home_finance_cockpit.ui.common import table
 from home_finance_cockpit.ui.components import icon, label
 from home_finance_cockpit.ui.import_issues import ImportIssuesModel
@@ -203,6 +204,15 @@ def build_workspace(dialog, db):
             icon(wallet["icon_name"]), f"{wallet['name']} · {wallet['currency']}", wallet["id"]
         )
     source_layout.addWidget(dialog.wallet)
+    source_layout.addSpacing(px(8))
+    source_layout.addWidget(label(tr("Bank"), "section"))
+    dialog.bank = QComboBox()
+    dialog.bank.setIconSize(QSize(px(24), px(24)))
+    from home_finance_cockpit.services.bank_import import BANK_PROFILES
+
+    for caption, key in BANK_PROFILES:
+        dialog.bank.addItem(bank_icon(key), tr(caption), key)
+    source_layout.addWidget(dialog.bank)
     source_layout.addSpacing(px(8))
     source_layout.addWidget(label(tr("Wiersz nagłówków"), "section"))
     header_settings = QGridLayout()

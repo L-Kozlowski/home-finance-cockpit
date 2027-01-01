@@ -1,6 +1,6 @@
 # Third-party software and materials
 
-Home Finance Cockpit 1.0.0 — application author: Łukasz Kozłowski.
+Home Finance Cockpit 1.1.0 — application author: Łukasz Kozłowski.
 
 Copyright and license notices for bundled dependencies are preserved verbatim
 under `licenses/third-party/`. `dependencies.json` records the exact resolved

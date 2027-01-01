@@ -29,6 +29,18 @@ def main():
         inventory = json.loads(archive.read("manifest.json"))
         for item in inventory:
             assert hashlib.sha256(archive.read(item["filename"])).hexdigest() == item["sha256"]
+    with zipfile.ZipFile(ARTIFACTS / f"{PREFIX}-portable-windows-x64.zip") as archive:
+        build = RELEASE / "build/application"
+        files = {
+            path.relative_to(build).as_posix(): path for path in build.rglob("*") if path.is_file()
+        }
+        assert set(archive.namelist()) == {"HomeFinanceCockpit/" + name for name in files}
+        for name, path in files.items():
+            assert (
+                hashlib.sha256(archive.read("HomeFinanceCockpit/" + name)).digest()
+                == hashlib.sha256(path.read_bytes()).digest()
+            )
+        assert not any(name.lower().endswith((".db", ".sqlite", ".ini")) for name in files)
     for line in (ARTIFACTS / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
         expected, name = line.split("  ", 1)
         with (ARTIFACTS / name).open("rb") as stream:

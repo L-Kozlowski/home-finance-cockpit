@@ -3,7 +3,7 @@
 from pathlib import Path
 
 APP_NAME = "Home Finance Cockpit"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 APP_BETA = None
 APP_RELEASE = f"{APP_VERSION} Beta {APP_BETA}" if APP_BETA is not None else APP_VERSION
 APP_ARTIFACT_PREFIX = f"HomeFinanceCockpit-{APP_VERSION}" + (

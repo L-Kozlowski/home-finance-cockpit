@@ -1,12 +1,12 @@
-# Corresponding source — Home Finance Cockpit 1.0.0
+# Corresponding source — Home Finance Cockpit 1.1.0
 
 Copyright © 2026 Łukasz Kozłowski. Application license: GPL-3.0-only.
 
 The distribution contains the following companion archives:
 
-- `HomeFinanceCockpit-1.0.0-source.zip`: the exact application sources,
+- `HomeFinanceCockpit-1.1.0-source.zip`: the exact application sources,
   build scripts, pinned dependencies, synthetic examples, tests and legal notices.
-- `HomeFinanceCockpit-1.0.0-third-party-sources.zip`: dependency source
+- `HomeFinanceCockpit-1.1.0-third-party-sources.zip`: dependency source
   archives and a manifest recording versions, download locations and SHA-256 hashes.
 
 Keep both source archives available beside the MSI and portable archive, with

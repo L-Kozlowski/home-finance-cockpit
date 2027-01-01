@@ -8,6 +8,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from home_finance_cockpit.localization import tr
+from home_finance_cockpit.services.bank_import import apply_bank_profile, validate_bank
 from home_finance_cockpit.services.import_columns import header_warnings, unique_headers
 from home_finance_cockpit.services.import_table import (
     HEADER_SCAN_LIMIT,
@@ -19,7 +20,15 @@ from home_finance_cockpit.services.importing import CSVFile, commit_import, prep
 SUPPORTED_FILES = (".csv", ".xlsx", ".xlsm")
 
 
-def read_import_file(path, encoding="auto", delimiter="auto", sheet=None, *, header_row=None):
+def read_import_file(
+    path, encoding="auto", delimiter="auto", sheet=None, *, header_row=None, bank="default"
+):
+    validate_bank(bank)
+    file = _read_import_file(path, encoding, delimiter, sheet, header_row=header_row)
+    return apply_bank_profile(file, bank)
+
+
+def _read_import_file(path, encoding="auto", delimiter="auto", sheet=None, *, header_row=None):
     validate_header_row(header_row)
     path = Path(path)
     if path.suffix.lower() == ".csv":

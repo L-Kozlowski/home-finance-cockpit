@@ -45,7 +45,7 @@ Your finances can also include things that never appear in a bank statement. Rec
 **Supported platform: Windows 11, 64-bit.** The installer includes Python and the application dependencies.
 
 1. Open the repository's [Releases page](../../releases).
-2. Download `HomeFinanceCockpit-1.0.0-windows-x64.msi` from the release assets. The GitHub **Source code** ZIP is for developers.
+2. Download `HomeFinanceCockpit-1.1.0-windows-x64.msi` from the release assets. The GitHub **Source code** ZIP is for developers.
 3. Run the MSI and follow the installation steps.
 4. Launch **Home Finance Cockpit** from the Windows Start menu.
 5. Choose **English** or **Polski**, then create a database in a folder you control or open an existing one.
@@ -55,9 +55,13 @@ The default installation is per user and does not require a separate Python inst
 
 **Installer signing:** the Windows installer is currently unsigned. Windows 11 devices using Smart App Control or publisher restrictions may block it. See [Microsoft's explanation of Smart App Control](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
 
+### Portable version
+
+Download `HomeFinanceCockpit-1.1.0-portable-windows-x64.zip` from Releases. Extract the entire archive and launch `HomeFinanceCockpit.exe` inside the extracted folder. Keep the included libraries alongside the executable. Settings and logs use the same Windows profile as the MSI version. Both packages are unsigned and may be blocked by Windows security policies.
+
 ### Bank export compatibility
 
-**Import has so far been adapted and tested only with ING and Revolut exports.**
+The importer offers Default, Revolut, ING Bank and mBank profiles. ING and Revolut have been tested with bank exports. The mBank profile extracts the transaction date from the title and has been verified with representative CSV and Excel fixtures. Other export formats may require manual mapping.
 
 The importer accepts CSV, XLSX and XLSM files and lets you map their columns. Other banks may work with a suitable mapping, but their formats have not been verified. Always check the preview, amounts and dates before confirming an import. This is a file-based workflow; the app does not connect to your bank account.
 
@@ -70,6 +74,8 @@ Copy [home_finance_demo.db](example/database/home_finance_demo.db) to a writable
 See the [demo guide](example/README.md) for the CSV/XLSX files, category configuration and instructions for rebuilding the database. No personal bank data is included in the demo.
 
 ## Explore the app
+
+Click categories in Category share (Summary) or the category overview to exclude them from the corresponding charts and tables. Click again to restore them.
 
 ### Work through your transactions
 
@@ -189,7 +195,7 @@ That goal shaped the technical work: importing and validating data from differen
 | Reporting | ReportLab PDF output with charts, tables and application branding |
 | Quality and delivery | `unittest` regression tests, Ruff, pinned dependencies and cx-Freeze MSI packaging |
 
-The 1.0.0 preparation passed **442 regression tests** and an integration self-test covering imports, database operations, encryption, PDF output and both interface languages. The MSI passed metadata, extraction and file-integrity checks. Launch testing of the packaged EXE was blocked by the build environment's code-signing policy; a clean Windows installation and launch test is still pending.
+Version 1.1.0 passed **455 regression tests** and integration checks covering imports, database operations, encryption, PDF output and both interface languages. The built executable, extracted portable ZIP and extracted MSI payload passed their integration checks. MSI metadata and file integrity were verified. Interactive installation, upgrade and removal on a clean Windows machine remain to be tested.
 
 ### Run from source
 

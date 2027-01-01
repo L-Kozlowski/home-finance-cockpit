@@ -13,7 +13,7 @@ from home_finance_cockpit.ui.chart_helpers import category_chart_color, show_emp
 from home_finance_cockpit.ui.charts import ChartDialog, ExpandableCanvas
 from home_finance_cockpit.ui.common import table
 from home_finance_cockpit.ui.components import panel
-from home_finance_cockpit.ui.theme import ACCENT, RED, SUCCESS, display_color
+from home_finance_cockpit.ui.theme import ACCENT, MUTED, RED, SUCCESS, display_color
 
 
 def summary_rows(data):
@@ -26,6 +26,24 @@ def summary_rows(data):
         (root, [data["monthly"][m]["categories"].get(root, 0) for m in months]) for root in roots
     ]
     return months, rows
+
+
+def summary_scope(data):
+    """Filter only the summary aggregates without changing the shared snapshot."""
+    excluded = set(data.get("_summary_excluded_categories", ()))
+    if not excluded:
+        return data
+
+    def bucket(original):
+        categories = {
+            root: value for root, value in original["categories"].items() if root not in excluded
+        }
+        return {**original, "categories": categories, "cost": sum(categories.values())}
+
+    return {
+        **bucket(data),
+        "monthly": {month: bucket(values) for month, values in data["monthly"].items()},
+    }
 
 
 def change_text(current, previous):
@@ -43,11 +61,15 @@ def change_text(current, previous):
 def render_summary(figure, key, data, percentage=True):
     figure.clear()
     ax = figure.add_subplot(111)
-    months, rows = summary_rows(data)
+    original = data
+    excluded = set(data.get("_summary_excluded_categories", ()))
+    data = summary_scope(data)
+    # Keep excluded categories as grey, clickable bars so they can be restored.
+    months, rows = summary_rows(original if key == "categories" else data)
     ax.set_title(
         tr("Wydatki miesięczne") if key == "months" else tr("Udział kategorii"), loc="left", pad=18
     )
-    if not months or not rows:
+    if not months or (not rows and key != "months"):
         show_empty_chart(ax)
         return ax
     if key == "months":
@@ -79,30 +101,44 @@ def render_summary(figure, key, data, percentage=True):
         ax.margins(y=0.28)
     else:
         roots = [r for r, _ in rows]
-        values = [data["categories"][r] for r in roots]
+        values = [original["categories"][r] for r in roots]
         bars = ax.barh(
             range(len(roots)),
             [v / 100 for v in values],
-            color=[category_chart_color(data, r) for r in roots],
+            color=[
+                display_color(MUTED) if r in excluded else category_chart_color(data, r)
+                for r in roots
+            ],
             height=0.55,
         )
         ax.set_yticks(range(len(roots)), [data["category_names"].get(r, "—") for r in roots])
         ax.invert_yaxis()
         total = data["cost"]
-        ax.bar_label(
+        labels = ax.bar_label(
             bars,
             labels=[
-                amount_label(v) + (f"  ·  {100 * v / total:.2f}%" if total > 0 else "")
-                for v in values
+                amount_label(v)
+                + (
+                    f"  \u00b7  {100 * v / total:.2f}%"
+                    if total > 0 and root not in excluded
+                    else ""
+                )
+                for root, v in zip(roots, values)
             ],
             padding=6,
             fontsize=8,
         )
         ax.margins(x=0.75, y=0.08)
         ax.set_xticks([])
-        ax._analysis_targets = {bar: ("category", root) for bar, root in zip(bars, roots)}
-        for bar in bars:
-            bar.set_picker(True)
+        ax._analysis_targets = {}
+        for root, bar, label, tick in zip(roots, bars, labels, ax.get_yticklabels()):
+            disabled = root in excluded
+            for artist in (bar, label, tick):
+                artist.set_picker(True)
+                artist.set_alpha(0.35 if disabled else 1.0)
+                artist._summary_target = ("category", root)
+                ax._analysis_targets[artist] = artist._summary_target
+            label._semantic_color = MUTED if disabled else "#edf4ff"
     for spine in ("top", "right"):
         ax.spines[spine].set_visible(False)
     return ax
@@ -112,6 +148,8 @@ class AnalysisSummary(QWidget):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner, self.data = owner, None
+        self.excluded_categories = set()
+        self.chart_data = self.visible_data = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.splitter = QSplitter(Qt.Orientation.Vertical)
@@ -122,7 +160,9 @@ class AnalysisSummary(QWidget):
             canvas = ExpandableCanvas(Figure(figsize=(6, 3), layout="constrained"))
             canvas.setMinimumSize(180, 140)
             canvas.enlarge_requested.connect(lambda key=key: self.enlarge(key))
-            canvas.mpl_connect("pick_event", owner.pick_category)
+            canvas.mpl_connect(
+                "pick_event", self.pick_category if key == "categories" else owner.pick_category
+            )
             content.addWidget(canvas)
             upper.addWidget(frame)
             self.canvases.append(canvas)
@@ -140,14 +180,37 @@ class AnalysisSummary(QWidget):
         self.splitter.setChildrenCollapsible(False)
         layout.addWidget(self.splitter)
 
+    def pick_category(self, event):
+        target = getattr(event.artist, "_summary_target", None)
+        mouse = getattr(event, "mouseevent", None)
+        if (
+            target is None
+            or target[0] != "category"
+            or (mouse is not None and (mouse.button != 1 or mouse.dblclick))
+        ):
+            return
+        root = target[1]
+        if root in self.excluded_categories:
+            self.excluded_categories.remove(root)
+        else:
+            self.excluded_categories.add(root)
+        self.refresh(self.data)
+
     def refresh(self, data):
         self.data = data
+        self.chart_data = (
+            {**data, "_summary_excluded_categories": tuple(self.excluded_categories)}
+            if data is not None
+            else None
+        )
+        self.visible_data = summary_scope(self.chart_data) if self.chart_data is not None else None
         for canvas, key in zip(self.canvases, ("months", "categories")):
             if data is None:
                 canvas.figure.clear()
             else:
-                render_summary(canvas.figure, key, data)
+                render_summary(canvas.figure, key, self.chart_data)
             canvas.draw_idle()
+        data = self.visible_data
         months, rows = summary_rows(data) if data else ([], [])
         headers = [
             tr("Kategoria"),
@@ -208,7 +271,7 @@ class AnalysisSummary(QWidget):
         dialog = ChartDialog(
             self,
             key,
-            self.data,
+            self.chart_data,
             renderer=render_summary,
             title=tr("Wydatki miesięczne") if key == "months" else tr("Udział kategorii"),
             context=self.owner.filter_summary.text(),

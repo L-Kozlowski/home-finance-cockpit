@@ -96,3 +96,97 @@ class CategoryOverviewTests(unittest.TestCase):
         self.assertEqual(self.view.tree.topLevelItemCount(), 0)
         self.assertEqual(self.view.legend.topLevelItemCount(), 0)
         self.assertEqual(self.view.ring.total, 0)
+
+    def test_multiple_legend_exclusions_update_chart_table_and_metrics_and_can_be_restored(self):
+        from copy import deepcopy
+
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+
+        from home_finance_cockpit.ui.theme import display_color
+
+        housing = self.db.save_category("Housing", icon_name="home")
+        general = self.db.default_category_id()
+        self.db.save_transaction(self.wallet, "-80", housing, "Rent", "2026-10-05")
+        self.db.save_transaction(self.wallet, "-5", general, "Unknown", "2026-10-06")
+        data = self.data()
+        original = deepcopy(data)
+        self.owner.resize(1200, 750)
+        self.view.resize(1200, 750)
+        self.owner.show()
+        self.view.show()
+        self.addCleanup(self.owner.close)
+        self.view.refresh(data)
+        self.app.processEvents()
+
+        def click(root):
+            item = next(
+                self.view.legend.topLevelItem(i)
+                for i in range(self.view.legend.topLevelItemCount())
+                if self.view.legend.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole) == root
+            )
+            QTest.mouseClick(
+                self.view.legend.viewport(),
+                Qt.MouseButton.LeftButton,
+                pos=self.view.legend.visualItemRect(item).center(),
+            )
+
+        click(self.root)
+        self.assertEqual(self.view.ring.total, 8500)
+        self.assertEqual(self.view.tree.topLevelItemCount(), 2)
+        self.assertNotIn(self.root, self.view.ring.category_ids)
+        item = self.view.legend.topLevelItem(0)
+        self.assertTrue(item.font(0).strikeOut())
+        self.assertEqual(item.foreground(0).color().name(), display_color("#7b8fa6"))
+        click(housing)
+        self.assertEqual(self.view.ring.total, 500)
+        self.assertEqual(self.view.ring.count, 1)
+        click(general)
+        self.assertEqual(self.view.ring.total, 0)
+        self.assertEqual(self.view.tree.topLevelItemCount(), 0)
+        self.assertEqual(self.view.ring.values, [])
+        self.assertEqual(self.view.legend.topLevelItemCount(), 3)
+        click(self.root)
+        self.assertEqual(self.view.ring.total, 15000)
+        self.assertEqual(self.view.ring.count, 2)
+        self.assertEqual(self.view.tree.topLevelItem(0).childCount(), 2)
+        self.assertFalse(self.view.legend.topLevelItem(0).font(0).strikeOut())
+        self.assertEqual(data, original)
+        self.assertEqual(
+            self.db.transactions(transaction_id=self.db.transactions()[0]["id"])[0][
+                "include_in_reports"
+            ],
+            True,
+        )
+
+    def test_ring_segment_click_hides_category_and_keeps_exclusion_after_refresh(self):
+        from math import cos, radians, sin
+
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+
+        housing = self.db.save_category("Housing")
+        self.db.save_transaction(self.wallet, "-80", housing, "Rent", "2026-10-05")
+        self.owner.show()
+        self.view.show()
+        self.addCleanup(self.owner.close)
+        self.view.refresh(self.data())
+        self.app.processEvents()
+        ring = self.view.ring
+        box, _ = ring.ring_geometry()
+        radius = box.width() / 2
+        angle = radians(0.5 * 360 * ring.values[0][0] / ring.total)
+        point = QPoint(
+            round(box.center().x() + radius * sin(angle)),
+            round(box.center().y() - radius * cos(angle)),
+        )
+        self.assertEqual(ring.category_ids[0], self.root)
+        QTest.mouseClick(ring, Qt.MouseButton.LeftButton, pos=point)
+        self.assertIn(self.root, self.view.excluded_categories)
+        self.assertEqual(ring.total, 8000)
+        self.view.refresh(self.data())
+        self.assertEqual(ring.total, 8000)
+        QTest.mouseClick(ring, Qt.MouseButton.LeftButton, pos=ring.rect().center())
+        self.assertEqual(self.view.excluded_categories, {self.root})
+        self.view.toggle_category(self.root)
+        self.assertEqual(ring.total, 23000)

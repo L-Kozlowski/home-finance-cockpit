@@ -1,8 +1,9 @@
 """Category overview and the existing category detail view in two subtabs."""
 
 from decimal import ROUND_HALF_UP, Decimal
+from math import atan2, degrees, hypot
 
-from PyQt6.QtCore import QRectF, QSize, Qt
+from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -63,20 +64,61 @@ def expense_groups(data):
 
 
 class ExpenseRing(QWidget):
+    category_clicked = pyqtSignal(object)
+
     def __init__(self):
         super().__init__()
         self.values = []
+        self.category_ids = []
+        self.setMouseTracking(True)
         self.total, self.count, self.currency = 0, 0, ""
         self.setMinimumSize(px(190), px(190))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
+    def ring_geometry(self):
+        # Include the stroke outside the arc's bounds in the available space.
+        side = max(0, min((self.width() - px(24)) / 1.13, (self.height() - px(24)) / 1.13, px(300)))
+        return QRectF(
+            (self.width() - side) / 2, (self.height() - side) / 2, side, side
+        ), side * 0.13
+
+    def category_at(self, position):
+        if self.total <= 0:
+            return None
+        box, thickness = self.ring_geometry()
+        dx, dy = position.x() - box.center().x(), position.y() - box.center().y()
+        if abs(hypot(dx, dy) - box.width() / 2) > thickness / 2:
+            return None
+        angle = degrees(atan2(dx, -dy)) % 360
+        start = 0
+        for index, (value, _) in enumerate(self.values):
+            span = value / self.total * 360
+            if start + 1 <= angle <= start + span - 1:
+                return index
+            start += span
+        return None
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            index = self.category_at(event.position())
+            if index is not None and index < len(self.category_ids):
+                self.category_clicked.emit(self.category_ids[index])
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor
+            if self.category_at(event.position()) is not None
+            else Qt.CursorShape.ArrowCursor
+        )
+        super().mouseMoveEvent(event)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        # Include the stroke outside the arc's bounds in the available space.
-        side = max(0, min((self.width() - px(24)) / 1.13, (self.height() - px(24)) / 1.13, px(300)))
-        thickness = side * 0.13
-        box = QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side)
+        box, thickness = self.ring_geometry()
         pen = QPen(QColor(display_color("#24394d")), thickness)
         painter.setPen(pen)
         painter.drawEllipse(box)
@@ -119,6 +161,9 @@ class ExpenseRing(QWidget):
 class CategoryOverview(QWidget):
     def __init__(self, owner):
         super().__init__(owner)
+        self.data = None
+        self.excluded_categories = set()
+        self.collapsed_categories = set()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         cards = QHBoxLayout()
@@ -139,6 +184,7 @@ class CategoryOverview(QWidget):
         split.setChildrenCollapsible(False)
         chart, chart_layout = panel("Struktura wydatków")
         self.ring = ExpenseRing()
+        self.ring.category_clicked.connect(self.toggle_category)
         chart_layout.addWidget(self.ring, 3)
         self.legend = QTreeWidget()
         self.legend.setColumnCount(2)
@@ -146,6 +192,10 @@ class CategoryOverview(QWidget):
         self.legend.setRootIsDecorated(False)
         self.legend.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.legend.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.legend.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.legend.itemClicked.connect(
+            lambda item, column: self.toggle_category(item.data(0, Qt.ItemDataRole.UserRole))
+        )
         self.legend.setStyleSheet("QTreeWidget {background: transparent; border: 0;}")
         self.legend.setMinimumHeight(px(100))
         self.legend.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
@@ -206,15 +256,39 @@ class CategoryOverview(QWidget):
             self.tree.expandAll()
         self.sync_expand()
 
+    def toggle_category(self, root):
+        if root in self.excluded_categories:
+            self.excluded_categories.remove(root)
+        else:
+            self.excluded_categories.add(root)
+        self.refresh(self.data)
+
     def refresh(self, data):
-        collapsed = {
-            self.tree.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole)
-            for i in range(self.tree.topLevelItemCount())
-            if not self.tree.topLevelItem(i).isExpanded()
-        }
+        self.data = data
+        for index in range(self.tree.topLevelItemCount()):
+            item = self.tree.topLevelItem(index)
+            root = item.data(0, Qt.ItemDataRole.UserRole)
+            if item.isExpanded():
+                self.collapsed_categories.discard(root)
+            else:
+                self.collapsed_categories.add(root)
+        legend_scroll = self.legend.verticalScrollBar().value()
         self.tree.clear()
         self.legend.clear()
-        groups, uncategorized = expense_groups(data) if data else ({}, [0, 0])
+        all_groups, _ = expense_groups(data) if data else ({}, [0, 0])
+        visible_data = (
+            {
+                **data,
+                "rows": [
+                    row
+                    for row in data["rows"]
+                    if row["root_category_id"] not in self.excluded_categories
+                ],
+            }
+            if data
+            else None
+        )
+        groups, uncategorized = expense_groups(visible_data) if visible_data else ({}, [0, 0])
         total = sum(g["amount"] for g in groups.values())
         count = sum(g["count"] for g in groups.values())
         currency = data["currency"] if data else ""
@@ -242,16 +316,35 @@ class CategoryOverview(QWidget):
         self.metrics[0][0].setStyleSheet(f"color: {display_color('#22d3ee')}; font-weight: 600;")
         self.ring.total, self.ring.count, self.ring.currency = total, count, currency
         self.ring.values = []
-        for root, group in groups.items():
+        self.ring.category_ids = []
+        for root, group in all_groups.items():
             color = category_chart_color(data, root)
             name = data["category_names"].get(root, tr("Bez kategorii"))
-            self.ring.values.append((group["amount"], color))
             legend = QTreeWidgetItem([name, overview_amount(group["amount"], currency)])
             legend.setSizeHint(0, QSize(0, px(29)))
             legend.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            legend.setForeground(0, QColor(color))
+            legend.setData(0, Qt.ItemDataRole.UserRole, root)
+            excluded = root in self.excluded_categories
+            for column in range(2):
+                legend.setForeground(
+                    column,
+                    QColor(
+                        display_color("#7b8fa6")
+                        if excluded
+                        else color
+                        if column == 0
+                        else display_color("#edf4ff")
+                    ),
+                )
+                font = legend.font(column)
+                font.setStrikeOut(excluded)
+                legend.setFont(column, font)
             legend.setToolTip(0, name)
             self.legend.addTopLevelItem(legend)
+            if excluded:
+                continue
+            self.ring.values.append((group["amount"], color))
+            self.ring.category_ids.append(root)
             parent = self.make_item(name, root, group, total, currency, data, color)
             self.tree.addTopLevelItem(parent)
             for child_id, child in sorted(
@@ -261,7 +354,8 @@ class CategoryOverview(QWidget):
                 parent.addChild(
                     self.make_item(child["name"], child_id, child, total, currency, data, color)
                 )
-            parent.setExpanded(root not in collapsed)
+            parent.setExpanded(root not in self.collapsed_categories)
+        self.legend.verticalScrollBar().setValue(legend_scroll)
         self.ring.update()
         self.sync_expand()
 

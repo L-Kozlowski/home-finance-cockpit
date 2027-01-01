@@ -9,7 +9,7 @@ from pathlib import Path
 from release_paths import PREFIX, RELEASE
 
 
-def archive_tree(source, destination, prefix=""):
+def archive_tree(source, destination, prefix="", *, include_bytecode=False):
     count = 0
     with zipfile.ZipFile(
         destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
@@ -17,8 +17,8 @@ def archive_tree(source, destination, prefix=""):
         for path in sorted(source.rglob("*")):
             if (
                 not path.is_file()
-                or "__pycache__" in path.parts
-                or path.suffix in (".pyc", ".pyo")
+                or (not include_bytecode and "__pycache__" in path.parts)
+                or (not include_bytecode and path.suffix in (".pyc", ".pyo"))
                 or any(part.endswith(".egg-info") for part in path.parts)
             ):
                 continue
@@ -30,7 +30,12 @@ def archive_tree(source, destination, prefix=""):
 def package():
     artifacts = RELEASE / "artifacts"
     artifacts.mkdir(exist_ok=True)
-    for name in ("frozen-check.json", "msi-check.json", "msi-payload-check.json"):
+    for name in (
+        "frozen-check.json",
+        "msi-check.json",
+        "msi-payload-check.json",
+        "portable-check.json",
+    ):
         outcome = json.loads((RELEASE / "verification" / name).read_text(encoding="utf-8"))
         assert outcome["passed"], f"Cannot package failed verification: {name}"
     files = json.loads((RELEASE / "source-manifest.json").read_text(encoding="utf-8"))
@@ -42,6 +47,7 @@ def package():
         RELEASE / "build/application",
         artifacts / f"{PREFIX}-portable-windows-x64.zip",
         "HomeFinanceCockpit",
+        include_bytecode=True,
     )
     archive_tree(RELEASE / "third_party_sources", artifacts / f"{PREFIX}-third-party-sources.zip")
     archive_tree(RELEASE / "source/example", artifacts / f"{PREFIX}-examples.zip", "example")
@@ -49,7 +55,12 @@ def package():
         shutil.copy2(RELEASE / "source" / name, artifacts / name)
     shutil.copy2(RELEASE / "source/docs/BETA_TESTING.md", artifacts / "BETA_TESTING.md")
     shutil.copy2(RELEASE / "source-manifest.json", artifacts / "source-manifest.json")
-    for name in ("frozen-check.json", "msi-check.json", "msi-payload-check.json"):
+    for name in (
+        "frozen-check.json",
+        "msi-check.json",
+        "msi-payload-check.json",
+        "portable-check.json",
+    ):
         shutil.copy2(RELEASE / "verification" / name, artifacts / name)
     shutil.copy2(RELEASE / "DISTRIBUTION_README.md", artifacts / "README.md")
     hashes = []

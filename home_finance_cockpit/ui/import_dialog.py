@@ -86,6 +86,7 @@ class ImportDialog(QDialog):
         )
         self.details.textChanged.connect(self.update_notices)
         self.wallet.currentIndexChanged.connect(self.invalidate)
+        self.bank.currentIndexChanged.connect(self.bank_changed)
         self.encoding.currentIndexChanged.connect(self.options_changed)
         self.delimiter.currentIndexChanged.connect(self.options_changed)
         self.header_row.valueChanged.connect(self.header_row_changed)
@@ -368,6 +369,12 @@ class ImportDialog(QDialog):
         self.preview_timer.stop()
         self.update_summary()
         self.set_step(0)
+
+    def bank_changed(self):
+        if self.paths:
+            self.load_paths(self.paths)
+        else:
+            self.invalidate()
 
     def options_changed(self):
         if self.paths:
@@ -670,6 +677,7 @@ class ImportDialog(QDialog):
                             self.encoding.currentData(),
                             self.delimiter.currentData(),
                             self.sheet_name.text().strip() or None,
+                            bank=self.bank.currentData(),
                             header_row=self.header_row.value()
                             if self.header_mode.currentData() == "manual"
                             else None,
@@ -699,6 +707,12 @@ class ImportDialog(QDialog):
             else []
         )
         defaults = previous if preserve_mapping else suggested_mapping(headers)
+        if files and not preserve_mapping:
+            for key, value in files[0].mapping_overrides.items():
+                if value in headers and all(
+                    file.mapping_overrides.get(key) == value for file in files
+                ):
+                    defaults[key] = value
         for key, combo in self.fields.items():
             combo.clear()
             glyph = icon(combo.property("mappingIcon"), MUTED)
